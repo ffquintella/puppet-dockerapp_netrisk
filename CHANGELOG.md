@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## Release 1.6.0
+
+**Features**
+New parameter `idp_certificate_content`: PEM of the SAML IdP signing
+certificate, written to `certs/idp.pem` instead of using the `idp_certificate`
+file source. A value containing `PRIVATE KEY` fails at compile time. The API
+container now subscribes to `idp.pem`, so a certificate change restarts it (the
+file is bind-mounted and only read at start). Without the new parameter the
+catalog is unchanged apart from that subscription.
+
 ## Release 1.5.0
 
 **Features**

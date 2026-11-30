@@ -199,6 +199,7 @@ class dockerapp_netrisk (
   String $idp_ssout_service = '',
   String $idp_artifact_resolve_srvc = '',
   String $idp_certificate = '',
+  Optional[String] $idp_certificate_content = undef,
   String $sp_certificate_file = '',
   Optional[String] $sp_certificate_base64 = undef,
   Sensitive[String] $sp_certificate_pwd = Sensitive(''),
@@ -665,9 +666,13 @@ class dockerapp_netrisk (
     source  => $api_ssl_cert_base64 ? { undef => $api_ssl_cert_file, default => undef },
     content => $api_ssl_cert_base64 ? { undef => undef, default => Binary($api_ssl_cert_base64, '%b') },
   }
+  if $idp_certificate_content != undef and $idp_certificate_content =~ /PRIVATE KEY/ {
+    fail('dockerapp_netrisk::idp_certificate_content must be a public certificate; a private key was supplied')
+  }
   file { "${conf_configdir_api}/certs/idp.pem":
     ensure  => file,
-    source  => $idp_certificate,
+    source  => $idp_certificate_content ? { undef => $idp_certificate, default => undef },
+    content => $idp_certificate_content,
     require => File["${conf_configdir_api}/certs"],
   }
   file { "${conf_configdir_api}/certs/sp.pfx":
@@ -702,6 +707,8 @@ class dockerapp_netrisk (
       environments => $envs_api,
       net          => $network_name,
       require      => [File["${conf_configdir_api}/certs/api.pfx"]] + $mia_config_require + $mia_state_require_api,
+      # idp.pem is bind-mounted and only read at container start: restart on change.
+      subscribe    => File["${conf_configdir_api}/certs/idp.pem"],
     }
   }
 
