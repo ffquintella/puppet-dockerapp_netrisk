@@ -1,0 +1,105 @@
+#!/bin/sh
+# Managed by Puppet (dockerapp_netrisk). Do not edit.
+#
+# Creates or checks the NetRisk credential master key file shared by the api,
+# console and backgroundjobs containers. It never prints a key, never logs one
+# and never passes one on a command line.
+#
+#   master-key.sh init  <api key file> <managed key file> <uid> <generate: true|false>
+#       Run once, by an exec with `creates`. Adopts the key the API already
+#       uses, since every stored credential is encrypted under it and a new key
+#       would orphan them all. Generates a key only when there is none to
+#       adopt and the API runs on this host.
+#
+#   master-key.sh check <api key file> <managed key file> <candidate file>
+#       The validate_cmd of a key supplied in Hiera. Before the managed file
+#       exists, refuses a key that differs from the one the API already uses.
+#       Once it exists, Hiera wins (a change is a deliberate rotation).
+set -eu
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+die() {
+  echo "dockerapp_netrisk master-key: $*" >&2
+  exit 1
+}
+
+# The application reads the trimmed text of the file: the base64 encoding of
+# 32 bytes, 43 characters and '='.
+key_text() {
+  tr -d ' \t\r\n' < "$1"
+}
+
+is_key() {
+  printf '%s' "$1" | grep -Eq '^[A-Za-z0-9+/]{43}=$'
+}
+
+# A hardware-sealed key (TPM or DPAPI blobs beside the file) cannot be copied.
+has_sealed_key() {
+  [ -e "$1.tpm2.pub" ] || [ -e "$1.tpm2.priv" ] || [ -e "$1.dpapi" ]
+}
+
+init() {
+  api_key=$1
+  target=$2
+  owner=$3
+  generate=$4
+
+  if [ -e "$target" ]; then
+    exit 0
+  fi
+
+  if [ -s "$api_key" ]; then
+    key=$(key_text "$api_key")
+    is_key "$key" || die "$api_key exists but does not hold a base64-encoded 32-byte key. Refusing to adopt it, and refusing to generate a new key, which would orphan every stored credential. Repair that file, or set dockerapp_netrisk::secret_master_key to the API's key."
+  elif has_sealed_key "$api_key"; then
+    die "the API's key beside $api_key is hardware-sealed and cannot be copied. Refusing to generate a new key, which would orphan every stored credential. Set dockerapp_netrisk::secret_master_key to that key."
+  elif [ "$generate" = true ]; then
+    command -v openssl > /dev/null 2>&1 || die "openssl is needed to generate the master key"
+    key=$(openssl rand -base64 32)
+    is_key "$key" || die "openssl did not return a base64-encoded 32-byte key"
+  else
+    die "the API does not run on this host, so its key cannot be adopted, and a newly generated key would differ from it. Set dockerapp_netrisk::secret_master_key to the API host's key."
+  fi
+
+  tmp=$(mktemp "$(dirname "$target")/.master.key.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  printf '%s\n' "$key" > "$tmp"
+  chown "$owner:$owner" "$tmp"
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$target"
+  trap - EXIT
+}
+
+check() {
+  api_key=$1
+  target=$2
+  candidate=$3
+
+  if [ -e "$target" ]; then
+    exit 0
+  fi
+
+  if [ -s "$api_key" ]; then
+    [ "$(key_text "$candidate")" = "$(key_text "$api_key")" ] || die "dockerapp_netrisk::secret_master_key is not the key the API already uses ($api_key). Writing it would orphan every stored credential. Set secret_master_key to that key, or remove it so the module adopts the key. To rotate on purpose (SECRETS.md 3.7), move the API's key file aside first."
+  elif has_sealed_key "$api_key"; then
+    die "the API's key beside $api_key is hardware-sealed, so secret_master_key cannot be checked against it. To accept re-entering every stored credential (SECRETS.md 3.7), move the sealed files aside first."
+  fi
+}
+
+case "${1:-}" in
+  init)
+    [ $# -eq 5 ] || die "usage: $0 init <api key file> <managed key file> <uid> <true|false>"
+    shift
+    init "$@"
+    ;;
+  check)
+    [ $# -eq 4 ] || die "usage: $0 check <api key file> <managed key file> <candidate file>"
+    shift
+    check "$@"
+    ;;
+  *)
+    die "usage: $0 init|check ..."
+    ;;
+esac

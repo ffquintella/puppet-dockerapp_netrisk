@@ -195,6 +195,7 @@ describe 'dockerapp_netrisk' do
                   '/srv/application-log/nettest/api:/var/log/netrisk',
                   '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
                   '/srv/application-data/nettest/api/appdata:/var/netrisk',
+                  '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
                 ],
                 environments: [
                   'FACTER_ENABLE_SAML=false',
@@ -223,6 +224,7 @@ describe 'dockerapp_netrisk' do
                   'FACTER_IDP_CERTIFICATE_FILE=/netrisk/idp.pem',
                   'FACTER_SP_CERTIFICATE_FILE=/netrisk/sp.pfx',
                   'FACTER_SP_CERTIFICATE_PWD=123',
+                  'FACTER_SECRET_MASTER_KEY_MANAGED=true',
                 ],
               )
           }
@@ -268,6 +270,7 @@ describe 'dockerapp_netrisk' do
                   '/srv/application-data/nettest/backups:/backups',
                   '/srv/application-log/nettest/console:/var/log/netrisk',
                   '/srv/application-data/nettest/console/appdata:/var/netrisk',
+                  '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
                 ],
                 environments: [
                   'FACTER_DBSERVER=testedb',
@@ -278,6 +281,7 @@ describe 'dockerapp_netrisk' do
                   'FACTER_SERVER_LOGGING=Information',
                   'FACTER_NETRISK_USER=netrisk',
                   'FACTER_NETRISK_UID=7070',
+                  'FACTER_SECRET_MASTER_KEY_MANAGED=true',
                 ],
               )
           }
@@ -290,6 +294,8 @@ describe 'dockerapp_netrisk' do
                   '/srv/application-data/nettest/backups:/backups',
                   '/srv/application-log/nettest/backgroundjobs:/var/log/netrisk',
                   '/srv/application-data/nettest/backgroundjobs/appdata:/var/netrisk',
+                  '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
+                  '/srv/application-data/nettest/backgroundjobs/plugins:/netrisk/Plugins',
                 ],
                 environments: [
                   'FACTER_NETRISK_URL=https://node1.test.com:5443',
@@ -301,6 +307,7 @@ describe 'dockerapp_netrisk' do
                   'FACTER_SERVER_LOGGING=Information',
                   'FACTER_NETRISK_USER=netrisk',
                   'FACTER_NETRISK_UID=7070',
+                  'FACTER_SECRET_MASTER_KEY_MANAGED=true',
                 ],
               )
           }
@@ -329,6 +336,9 @@ describe 'dockerapp_netrisk' do
 
       it { is_expected.to compile }
 
+      # The key reaches the containers only as the mounted file, never as an
+      # environment variable: these exact arrays prove FACTER_SECRET_MASTER_KEY
+      # is gone from every container.
       it {
         is_expected.to contain_dockerapp__run('nettest_api')
           .with(
@@ -359,7 +369,7 @@ describe 'dockerapp_netrisk' do
               'FACTER_IDP_CERTIFICATE_FILE=/netrisk/idp.pem',
               'FACTER_SP_CERTIFICATE_FILE=/netrisk/sp.pfx',
               'FACTER_SP_CERTIFICATE_PWD=123',
-              'FACTER_SECRET_MASTER_KEY=Yy8OaM3jVQKDe+gRZtnGdS1rWpXlHu7cIbA4FkNPqT0=',
+              'FACTER_SECRET_MASTER_KEY_MANAGED=true',
             ],
           )
       }
@@ -376,7 +386,7 @@ describe 'dockerapp_netrisk' do
               'FACTER_SERVER_LOGGING=Information',
               'FACTER_NETRISK_USER=netrisk',
               'FACTER_NETRISK_UID=7070',
-              'FACTER_SECRET_MASTER_KEY=Yy8OaM3jVQKDe+gRZtnGdS1rWpXlHu7cIbA4FkNPqT0=',
+              'FACTER_SECRET_MASTER_KEY_MANAGED=true',
             ],
           )
       }
@@ -394,7 +404,7 @@ describe 'dockerapp_netrisk' do
               'FACTER_SERVER_LOGGING=Information',
               'FACTER_NETRISK_USER=netrisk',
               'FACTER_NETRISK_UID=7070',
-              'FACTER_SECRET_MASTER_KEY=Yy8OaM3jVQKDe+gRZtnGdS1rWpXlHu7cIbA4FkNPqT0=',
+              'FACTER_SECRET_MASTER_KEY_MANAGED=true',
             ],
           )
       }

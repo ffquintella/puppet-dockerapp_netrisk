@@ -47,11 +47,14 @@ describe 'dockerapp_netrisk' do
             '/srv/application-log/nettest/api:/var/log/netrisk',
             '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
             '/srv/application-data/nettest/api/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
           ]) }
       it { is_expected.to contain_dockerapp__run('nettest_backgroundjobs').with(volumes: [
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/backgroundjobs:/var/log/netrisk',
             '/srv/application-data/nettest/backgroundjobs/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
+            '/srv/application-data/nettest/backgroundjobs/plugins:/netrisk/Plugins',
           ], environments: [
             'FACTER_NETRISK_URL=https://node1.test.com:5443',
             'FACTER_DBSERVER=testedb',
@@ -62,6 +65,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
           ]) }
       it { is_expected.not_to contain_docker_volume('nettest-mia-api') }
       it { is_expected.not_to contain_file('/srv/application-config/nettest/mia') }
@@ -71,6 +75,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/console:/var/log/netrisk',
             '/srv/application-data/nettest/console/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
           ], environments: [
             'FACTER_DBSERVER=testedb',
             'FACTER_DBUSER=netrisk',
@@ -80,6 +85,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
           ])
       }
 
@@ -122,11 +128,14 @@ describe 'dockerapp_netrisk' do
             '/srv/application-log/nettest/api:/var/log/netrisk',
             '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
             '/srv/application-data/nettest/api/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
           ]) }
       it { is_expected.to contain_dockerapp__run('nettest_backgroundjobs').with(volumes: [
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/backgroundjobs:/var/log/netrisk',
             '/srv/application-data/nettest/backgroundjobs/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
+            '/srv/application-data/nettest/backgroundjobs/plugins:/netrisk/Plugins',
           ], environments: [
             'FACTER_NETRISK_URL=https://node1.test.com:5443',
             'FACTER_DBSERVER=testedb',
@@ -137,6 +146,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
           ]) }
       it {
         is_expected.to contain_dockerapp__run('nettest_console')
@@ -144,6 +154,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/console:/var/log/netrisk',
             '/srv/application-data/nettest/console/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
           ], environments: [
             'FACTER_DBSERVER=testedb',
             'FACTER_DBUSER=netrisk',
@@ -153,6 +164,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
           ])
       }
 
@@ -206,6 +218,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-log/nettest/api:/var/log/netrisk',
             '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
             '/srv/application-data/nettest/api/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
             'nettest-mia-api:/var/lib/ferrogate',
           ],
         )
@@ -217,6 +230,8 @@ describe 'dockerapp_netrisk' do
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/backgroundjobs:/var/log/netrisk',
             '/srv/application-data/nettest/backgroundjobs/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
+            '/srv/application-data/nettest/backgroundjobs/plugins:/netrisk/Plugins',
             'nettest-mia-backgroundjobs:/var/lib/ferrogate',
           ],
           environments: [
@@ -229,6 +244,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
             'MIA_MODE=embedded',
             'MIA_REQUIRED=0',
             'FERROGATE_CMIS_ENDPOINT=https://cmis.example.com:8443',
@@ -245,6 +261,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/console:/var/log/netrisk',
             '/srv/application-data/nettest/console/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
           ], environments: [
             'FACTER_DBSERVER=testedb',
             'FACTER_DBUSER=netrisk',
@@ -254,6 +271,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
           ])
       }
 
@@ -309,6 +327,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-log/nettest/api:/var/log/netrisk',
             '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
             '/srv/application-data/nettest/api/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
             'ident-api:/var/lib/ferrogate',
           ],
         )
@@ -327,6 +346,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
             'MIA_MODE=embedded',
             'MIA_REQUIRED=1',
             'FERROGATE_CMIS_ENDPOINT=https://cmis.example.com:8443',
@@ -346,6 +366,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/console:/var/log/netrisk',
             '/srv/application-data/nettest/console/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
           ], environments: [
             'FACTER_DBSERVER=testedb',
             'FACTER_DBUSER=netrisk',
@@ -355,6 +376,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
           ])
       }
 
@@ -408,6 +430,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-log/nettest/api:/var/log/netrisk',
             '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
             '/srv/application-data/nettest/api/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
             '/srv/mia-state/api:/var/lib/ferrogate',
           ],
         )
@@ -419,6 +442,8 @@ describe 'dockerapp_netrisk' do
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/backgroundjobs:/var/log/netrisk',
             '/srv/application-data/nettest/backgroundjobs/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
+            '/srv/application-data/nettest/backgroundjobs/plugins:/netrisk/Plugins',
             '/srv/mia-state/backgroundjobs:/var/lib/ferrogate',
           ],
         )
@@ -443,6 +468,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-log/nettest/api:/var/log/netrisk',
             '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
             '/srv/application-data/nettest/api/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
             '/srv/application-config/nettest/mia/mia.toml:/etc/ferrogate/mia.toml:ro',
             'nettest-mia-api:/var/lib/ferrogate',
           ],
@@ -473,6 +499,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-log/nettest/api:/var/log/netrisk',
             '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
             '/srv/application-data/nettest/api/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
             'nettest-mia-api:/var/lib/ferrogate',
           ],
         )
@@ -489,6 +516,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
             'MIA_MODE=auto',
             'MIA_REQUIRED=0',
             'FERROGATE_CMIS_ENDPOINT=https://cmis:8443',
@@ -512,6 +540,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-log/nettest/api:/var/log/netrisk',
             '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
             '/srv/application-data/nettest/api/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
             '/run/ferrogate:/run/ferrogate-host:ro',
           ],
         )
@@ -523,6 +552,8 @@ describe 'dockerapp_netrisk' do
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/backgroundjobs:/var/log/netrisk',
             '/srv/application-data/nettest/backgroundjobs/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
+            '/srv/application-data/nettest/backgroundjobs/plugins:/netrisk/Plugins',
             '/run/ferrogate:/run/ferrogate-host:ro',
           ],
           environments: [
@@ -535,6 +566,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
             'MIA_MODE=host',
             'MIA_REQUIRED=1',
           ],
@@ -548,6 +580,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-data/nettest/backups:/backups',
             '/srv/application-log/nettest/console:/var/log/netrisk',
             '/srv/application-data/nettest/console/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
           ], environments: [
             'FACTER_DBSERVER=testedb',
             'FACTER_DBUSER=netrisk',
@@ -557,6 +590,7 @@ describe 'dockerapp_netrisk' do
             'FACTER_SERVER_LOGGING=Information',
             'FACTER_NETRISK_USER=netrisk',
             'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
           ])
       }
 
@@ -601,6 +635,7 @@ describe 'dockerapp_netrisk' do
             '/srv/application-log/nettest/api:/var/log/netrisk',
             '/srv/application-data/nettest/api/plugins:/netrisk/Plugins',
             '/srv/application-data/nettest/api/appdata:/var/netrisk',
+            '/srv/application-config/nettest/secrets/master.key:/var/netrisk/NRServer/secrets/master.key:ro',
             '/var/run/mia:/run/ferrogate-host:ro',
           ],
         )

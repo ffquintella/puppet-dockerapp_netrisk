@@ -2,6 +2,47 @@
 
 All notable changes to this project will be documented in this file.
 
+## Release 1.7.0
+
+**Breaking change: the credential master key is one managed file**
+The api, console and backgroundjobs containers now share one key file,
+`${conf_configdir}/secrets/master.key` (`0600`, owned by `uid`, directory
+`0700`), mounted read-only at `/var/netrisk/NRServer/secrets/master.key`; the
+website never gets it. `FACTER_SECRET_MASTER_KEY` is no longer passed (it never
+reached the application); `FACTER_SECRET_MASTER_KEY_MANAGED=true` is passed
+instead, which NetRisk images from 2.52.0 render as
+`Secrets:MasterKeyManagedExternally`. Without `secret_master_key` the file is
+created once by `Exec[netrisk-master-key-init]`, which **adopts the API's
+existing key** (`<api appdata>/NRServer/secrets/master.key`) and generates one
+only on a new installation; it refuses to generate when that key is malformed or
+hardware-sealed, or when the API is not enabled on the host. With
+`secret_master_key` the value is written to the file, but the first write is
+refused when it differs from the key the API already uses, since that would
+orphan every stored credential. `secret_master_key` now requires its `=`
+padding. The containers restart when the key file changes.
+
+Before upgrading: the console and backgroundjobs containers each had their own
+key, which the mount now hides. Check that neither encrypted anything under it,
+and afterwards move (do not delete) their old `appdata/NRServer/secrets/master.key`.
+
+**Features**
+- `master_key_backup_dir`: keeps a copy of the key file (`0600`, root) in a
+  directory your secrets backup covers; refused under the application data tree
+  that holds the database backups.
+- `plugins`: `{ name => { source, version, sha256 } }` packages are downloaded
+  with checksum verification and extracted into
+  `${conf_homedir_api_plugins}/<name>.<version>/` with a marker file; superseded
+  versions carrying the marker are removed, the directory is never purged, and
+  the API restarts. Needs `unzip` and `sha256sum` on the host.
+- `plugin_sync_api_cert_sha256` (one or two pins) and `plugin_sync_url`
+  (default `https://<api_server>:<api_port>`) are passed to the backgroundjobs
+  container as `FACTER_PLUGIN_SYNC_API_CERT_SHA256` and
+  `FACTER_PLUGIN_SYNC_URL`. While the API and the job host both run on the host,
+  sync stays off (with a warning) until a pin is set.
+- The backgroundjobs container mounts `${conf_homedir_backgroundjobs}/plugins` at
+  `/netrisk/Plugins`, so synced plugins survive a restart; Puppet never manages
+  its content.
+
 ## Release 1.6.0
 
 **Features**

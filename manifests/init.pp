@@ -94,11 +94,48 @@
 #   The uid of the user used ot run the processes
 #
 # @param secret_master_key
-#   The master key used by the application to encrypt stored integration
-#   credentials (webhooks, api tokens, oidc secrets, biometric templates).
-#   It must be the base64 encoding of 32 random bytes, which you can generate
-#   with `openssl rand -base64 32`. When left undef the host generates its own
-#   key and persists it on the application data volume mounted at /var/netrisk.
+#   The credential master key, which encrypts every stored integration
+#   credential (webhooks, api tokens, oidc secrets, biometric templates). The
+#   api, console and backgroundjobs containers share one key file,
+#   ${conf_configdir}/secrets/master.key (0600, owned by uid), mounted read-only
+#   at /var/netrisk/NRServer/secrets/master.key; it never travels as an
+#   environment variable. When set, this value is written to that file. It
+#   must be the base64 encoding of 32 random bytes, 43 characters and '='
+#   (`openssl rand -base64 32`). The first time the file is written, a value
+#   that differs from the key the API already uses is refused, because it
+#   would orphan every stored credential. When undef, the file is created once
+#   by adopting the API's existing key or, on a new installation, by
+#   generating one; it is never regenerated.
+#
+# @param master_key_backup_dir
+#   Directory covered by the host's backup of secrets, where a copy of the
+#   master key file is kept (0600, root) as <service_name>-master.key. It must
+#   not be under the application data tree, which holds the database backups:
+#   anyone holding both can decrypt every stored credential. When undef no
+#   copy is made, and ${conf_configdir}/secrets/master.key itself is the one
+#   file to back up.
+#
+# @param plugins
+#   Plugin packages to install into the API's plugins directory, as
+#   { <name> => { source, version, sha256 } }. source is an https:// URL, a
+#   puppet:/// URL or an absolute path to a zip holding exactly one top-level
+#   *Plugin.dll; sha256 is the package's checksum. Each version is extracted
+#   into its own directory, <name>.<version>, with a marker file; superseded
+#   versions this module installed are removed, and directories it did not
+#   install (GUI uploads) are never touched. The API restarts after a change.
+#   The job host receives no plugin files from Puppet: it syncs them from the
+#   API.
+#
+# @param plugin_sync_api_cert_sha256
+#   SHA-256 fingerprint of the API's leaf certificate
+#   (`openssl x509 -noout -fingerprint -sha256`), one value, or two (current,
+#   next) while the certificate is renewed. Passed to the backgroundjobs
+#   container with the sync URL. While the API and the job host both run here,
+#   plugin sync stays off until this is set.
+#
+# @param plugin_sync_url
+#   The https:// base URL the job host fetches plugins from. Defaults to
+#   https://<api_server>:<api_port>.
 #
 # @param mia_mode
 #   FerroGate MIA (Machine Identity Agent) mode for the api and backgroundjobs
@@ -204,6 +241,10 @@ class dockerapp_netrisk (
   Optional[String] $sp_certificate_base64 = undef,
   Sensitive[String] $sp_certificate_pwd = Sensitive(''),
   Optional[Sensitive[String[1]]] $secret_master_key = undef,
+  Optional[Stdlib::Absolutepath] $master_key_backup_dir = undef,
+  Hash[String[1], Hash[String[1], String[1]]] $plugins = {},
+  Optional[Array[Pattern[/\A[0-9A-Fa-f:]{64,95}\z/], 1, 2]] $plugin_sync_api_cert_sha256 = undef,
+  Optional[String[1]] $plugin_sync_url = undef,
   Enum['auto','embedded','host','off'] $mia_mode = 'off',
   Boolean $mia_required = false,
   Optional[String[1]] $mia_cmis_endpoint = undef,
@@ -252,6 +293,12 @@ class dockerapp_netrisk (
   $conf_homedir_console_appdata = "${conf_homedir_console}/appdata"
   $conf_homedir_backgroundjobs = "${base_app_home}/${service_name}/backgroundjobs"
   $conf_homedir_backgroundjobs_appdata = "${conf_homedir_backgroundjobs}/appdata"
+  # Where the job host keeps the plugins it syncs from the API; Puppet creates
+  # it and never manages its content.
+  $conf_homedir_backgroundjobs_plugins = "${conf_homedir_backgroundjobs}/plugins"
+  # Downloaded plugin packages and extraction staging, outside the plugins
+  # mount so the API never sees a partial directory.
+  $conf_homedir_api_plugin_packages = "${conf_homedir_api}/plugin-packages"
   $conf_configdir = "${base_app_config}/${service_name}"
   $conf_configdir_website = "${base_app_config}/${service_name}/website"
   $conf_configdir_api = "${base_app_config}/${service_name}/api"
@@ -351,6 +398,13 @@ class dockerapp_netrisk (
       require => [File[$conf_homedir_backgroundjobs],User[$user]],
     }
   }
+  if ! defined(File[$conf_homedir_backgroundjobs_plugins]) {
+    file { $conf_homedir_backgroundjobs_plugins:
+      ensure  => directory,
+      owner   => $user,
+      require => [File[$conf_homedir_backgroundjobs],User[$user]],
+    }
+  }
 
   if ! defined(File[$conf_configdir]) {
     file { $conf_configdir:
@@ -442,17 +496,257 @@ class dockerapp_netrisk (
   if $website_ssl_cert_file == '-' and $website_ssl_cert_base64 == undef { fail('website_ssl_cert_file is mandatory') }
   if $website_ssl_cert_pwd.unwrap == '-' { fail('website_ssl_cert_pwd is mandatory') }
 
-  # The master key encrypts every stored integration credential. A key of the
-  # wrong length is only noticed once the application refuses to decrypt them,
-  # so reject it here instead of passing it through to the container.
+  $api_service_name = "${service_name}_api"
+  $console_service_name = "${service_name}_console"
+  $backgroundjobs_service_name = "${service_name}_backgroundjobs"
+  $exec_path = ['/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin']
+
+  # CREDENTIAL MASTER KEY (NetRisk S57)
+  # One file, mounted read-only into the api, console and backgroundjobs
+  # containers (never the website), so all three hold the same key. The key is
+  # never an environment variable: FACTER_SECRET_MASTER_KEY_MANAGED=true tells
+  # the application to read only this file and never to create a key.
+  #
+  # A key of the wrong length is only noticed once the application refuses to
+  # decrypt, so reject it here. The padding is required: the application
+  # refuses a key without it.
   if $secret_master_key =~ NotUndef {
-    $master_key_plain = $secret_master_key.unwrap
-    if $master_key_plain !~ /\A[A-Za-z0-9+\/]{43}=?\z/ {
-      fail("secret_master_key must be the base64 encoding of exactly 32 bytes; generate one with 'openssl rand -base64 32'")
+    if $secret_master_key.unwrap !~ /\A[A-Za-z0-9+\/]{43}=\z/ {
+      fail("secret_master_key must be the base64 encoding of exactly 32 bytes (43 characters and '='); generate one with 'openssl rand -base64 32'")
     }
-    $master_key_env = ["FACTER_SECRET_MASTER_KEY=${master_key_plain}"]
+  }
+
+  $conf_configdir_secrets = "${conf_configdir}/secrets"
+  $master_key_file = "${conf_configdir_secrets}/master.key"
+  $master_key_container_path = '/var/netrisk/NRServer/secrets/master.key'
+  # The key the API has used until now (its own file on its appdata mount).
+  # Every stored credential is encrypted under it, so it must be adopted.
+  $api_master_key_file = "${conf_homedir_api_appdata}/NRServer/secrets/master.key"
+  $master_key_script = "${conf_scriptsdir}/master-key.sh"
+  $master_key_used = $enable_api or $enable_console or $enable_backgroundjobs
+  $master_key_volumes = ["${master_key_file}:${master_key_container_path}:ro"]
+  $master_key_envs = ['FACTER_SECRET_MASTER_KEY_MANAGED=true']
+
+  if $master_key_used {
+    file { $conf_configdir_secrets:
+      ensure  => directory,
+      owner   => $uid,
+      group   => $uid,
+      mode    => '0700',
+      require => File[$conf_configdir],
+    }
+
+    file { $master_key_script:
+      ensure  => file,
+      owner   => 'root',
+      mode    => '0700',
+      content => epp('dockerapp_netrisk/master-key.sh.epp'),
+      require => File[$conf_scriptsdir],
+    }
+
+    if $secret_master_key =~ NotUndef {
+      # Hiera wins. The validate_cmd refuses only the switch to the managed
+      # file (it does not exist yet) when the value differs from the key the
+      # API already uses; it compares the files and never sees the key on a
+      # command line.
+      file { $master_key_file:
+        ensure       => file,
+        content      => $secret_master_key,
+        owner        => $uid,
+        group        => $uid,
+        mode         => '0600',
+        replace      => true,
+        show_diff    => false,
+        backup       => false,
+        validate_cmd => "${master_key_script} check '${api_master_key_file}' '${master_key_file}' %",
+        require      => [File[$conf_configdir_secrets], File[$master_key_script]],
+      }
+    } else {
+      # Runs once (creates): adopts the API's existing key, or generates one on
+      # a new installation. It refuses to generate when the API runs elsewhere
+      # or when the API's key is malformed or hardware-sealed.
+      exec { 'netrisk-master-key-init':
+        command   => "${master_key_script} init '${api_master_key_file}' '${master_key_file}' '${uid}' '${enable_api}'",
+        creates   => $master_key_file,
+        umask     => '0077',
+        path      => $exec_path,
+        logoutput => false,
+        require   => [File[$conf_configdir_secrets], File[$master_key_script]],
+      }
+      file { $master_key_file:
+        ensure    => file,
+        owner     => $uid,
+        group     => $uid,
+        mode      => '0600',
+        replace   => false,
+        show_diff => false,
+        backup    => false,
+        require   => Exec['netrisk-master-key-init'],
+      }
+    }
+
+    # Pre-create the mount point's parents on each appdata volume, so Docker
+    # does not create them owned by root.
+    $master_key_appdata = [
+      $enable_api ? { true => [$conf_homedir_api_appdata], default => [] },
+      $enable_console ? { true => [$conf_homedir_console_appdata], default => [] },
+      $enable_backgroundjobs ? { true => [$conf_homedir_backgroundjobs_appdata], default => [] },
+    ].flatten
+    $master_key_appdata.each |$appdata| {
+      file { "${appdata}/NRServer":
+        ensure  => directory,
+        owner   => $uid,
+        group   => $uid,
+        require => File[$appdata],
+      }
+      file { "${appdata}/NRServer/secrets":
+        ensure  => directory,
+        owner   => $uid,
+        group   => $uid,
+        mode    => '0700',
+        before  => File[$master_key_file],
+      }
+    }
+
+    # The backup copy: apart from the database backups, never in a report.
+    if $master_key_backup_dir =~ NotUndef {
+      $master_key_backup = $master_key_backup_dir.regsubst('/+\z', '')
+      if "${base_app_home}/" in "${master_key_backup}/" or "${master_key_backup}/" in "${base_app_home}/" {
+        fail("master_key_backup_dir must be outside ${base_app_home}, which holds the database backups, and must not contain it: anyone holding both can decrypt every stored credential")
+      }
+      if $master_key_backup =~ /(\A|\/)\.\.?(\/|\z)/ {
+        fail('master_key_backup_dir must not contain . or .. components')
+      }
+      if ! defined(File[$master_key_backup]) {
+        file { $master_key_backup:
+          ensure => directory,
+          owner  => 'root',
+          mode   => '0700',
+        }
+      }
+      file { "${master_key_backup}/${service_name}-master.key":
+        ensure    => file,
+        source    => $master_key_file,
+        owner     => 'root',
+        mode      => '0600',
+        show_diff => false,
+        backup    => false,
+        require   => [File[$master_key_file], File[$master_key_backup]],
+      }
+    }
+  }
+
+  # PLUGINS (delivered to the API only; the job host syncs them from the API)
+  $plugin_script = "${conf_scriptsdir}/plugin.sh"
+  $plugin_fields = ['source', 'version', 'sha256']
+  $plugins.each |$name, $plugin| {
+    if $name !~ /\A[A-Za-z0-9][A-Za-z0-9_.-]*\z/ or '..' in $name {
+      fail("plugins key '${name}' must be a plugin name made of letters, digits, '.', '_' and '-'")
+    }
+    $plugin.keys.each |$field| {
+      if !($field in $plugin_fields) {
+        fail("plugins['${name}'] has an unknown field '${field}'; the fields are source, version and sha256")
+      }
+    }
+    $plugin_fields.each |$field| {
+      if !($field in $plugin) {
+        fail("plugins['${name}'] needs ${field}")
+      }
+    }
+    if $plugin['source'] !~ /\A(https:\/\/|puppet:\/\/\/|\/)[^\s'"]+\z/ {
+      fail("plugins['${name}'] source must be an https:// or puppet:/// URL or an absolute path")
+    }
+    if $plugin['version'] !~ /\A[0-9][0-9A-Za-z.+_-]*\z/ {
+      fail("plugins['${name}'] version must start with a digit and hold only letters, digits, '.', '+', '_' and '-'")
+    }
+    if $plugin['sha256'] !~ /\A[0-9A-Fa-f]{64}\z/ {
+      fail("plugins['${name}'] sha256 must be 64 hexadecimal characters")
+    }
+  }
+
+  if $enable_api and !$plugins.empty {
+    file { $conf_homedir_api_plugin_packages:
+      ensure  => directory,
+      owner   => 'root',
+      mode    => '0700',
+      require => File[$conf_homedir_api],
+    }
+    file { $plugin_script:
+      ensure  => file,
+      owner   => 'root',
+      mode    => '0700',
+      content => epp('dockerapp_netrisk/plugin.sh.epp'),
+      require => File[$conf_scriptsdir],
+    }
+
+    $plugins.each |$name, $plugin| {
+      $plugin_version = $plugin['version']
+      $plugin_sha256 = $plugin['sha256'].downcase
+      $plugin_package = "${conf_homedir_api_plugin_packages}/${name}.zip"
+      $plugin_args = "'${conf_homedir_api_plugins}' '${name}' '${plugin_version}'"
+
+      # checksum_value makes Puppet refuse a download that does not match.
+      file { $plugin_package:
+        ensure         => file,
+        source         => $plugin['source'],
+        checksum       => 'sha256',
+        checksum_value => $plugin_sha256,
+        owner          => 'root',
+        mode           => '0600',
+        backup         => false,
+        require        => File[$conf_homedir_api_plugin_packages],
+      }
+      # Checks the checksum again, extracts to staging and renames into
+      # <plugins>/<name>.<version>; never replaces an existing directory.
+      exec { "netrisk-plugin-install-${name}":
+        command => "${plugin_script} install '${plugin_package}' '${plugin_sha256}' ${plugin_args} '${uid}'",
+        unless  => "${plugin_script} installed ${plugin_args} '${plugin_sha256}'",
+        path    => $exec_path,
+        require => [File[$plugin_package], File[$plugin_script], File[$conf_homedir_api_plugins]],
+        notify  => Dockerapp::Run[$api_service_name],
+      }
+      # Removes only superseded versions of this plugin that carry the marker.
+      exec { "netrisk-plugin-prune-${name}":
+        command => "${plugin_script} prune ${plugin_args}",
+        onlyif  => "${plugin_script} stale ${plugin_args}",
+        path    => $exec_path,
+        require => Exec["netrisk-plugin-install-${name}"],
+        notify  => Dockerapp::Run[$api_service_name],
+      }
+    }
+  }
+
+  # PLUGIN SYNC (job host). Neither value is a secret; the token is provisioned
+  # by the API in the database and never passes through Puppet.
+  if $plugin_sync_api_cert_sha256 =~ NotUndef {
+    $plugin_sync_api_cert_sha256.each |$pin| {
+      if $pin.regsubst(':', '', 'G') !~ /\A[0-9A-Fa-f]{64}\z/ {
+        fail("plugin_sync_api_cert_sha256 value '${pin}' is not a SHA-256 fingerprint (64 hexadecimal characters, colons allowed)")
+      }
+    }
+  }
+  if $plugin_sync_url =~ NotUndef and $plugin_sync_url !~ /\Ahttps:\/\/[^\s"\\\/?#@]+(\/[^\s"\\?#@]*)?\z/ {
+    fail('plugin_sync_url must be a plain https:// base URL (no user, query or fragment)')
+  }
+  $plugin_sync_url_final = $plugin_sync_url ? {
+    undef   => "https://${api_server}:${api_port}",
+    default => $plugin_sync_url,
+  }
+  if $plugin_sync_api_cert_sha256 =~ NotUndef {
+    $plugin_sync_envs = [
+      "FACTER_PLUGIN_SYNC_URL=${plugin_sync_url_final}",
+      "FACTER_PLUGIN_SYNC_API_CERT_SHA256=${join($plugin_sync_api_cert_sha256, ',')}",
+    ]
+  } elsif $enable_api {
+    # The API runs here, so the hop is the Docker network and the pin is what
+    # authenticates it: no pin, no sync (the job host loads its local folder).
+    if $enable_backgroundjobs {
+      warning('dockerapp_netrisk: plugin_sync_api_cert_sha256 is not set, so plugin sync stays off; set it to the API certificate\'s SHA-256 fingerprint')
+    }
+    $plugin_sync_envs = []
   } else {
-    $master_key_env = []
+    # The API runs on another host: trust-store validation applies.
+    $plugin_sync_envs = ["FACTER_PLUGIN_SYNC_URL=${plugin_sync_url_final}"]
   }
 
   # FerroGate MIA (api and backgroundjobs only). With mia_mode 'off' nothing
@@ -618,12 +912,9 @@ class dockerapp_netrisk (
     $mia_state_volumes_backgroundjobs = []
   }
 
-  # Left undef (not []) when MIA is off, so the resource is untouched.
-  $mia_requires_backgroundjobs_list = $mia_config_require + $mia_state_require_backgroundjobs
-  $mia_requires_backgroundjobs = $mia_requires_backgroundjobs_list.empty ? {
-    true    => undef,
-    default => $mia_requires_backgroundjobs_list,
-  }
+  # The job host's plugins directory must exist before Docker mounts it, or
+  # Docker creates it owned by root.
+  $requires_backgroundjobs = [File[$conf_homedir_backgroundjobs_plugins]] + $mia_config_require + $mia_state_require_backgroundjobs
 
   #API CONFIGS
   $base_envs_api = [
@@ -655,7 +946,7 @@ class dockerapp_netrisk (
     "FACTER_SP_CERTIFICATE_PWD=${sp_certificate_pwd.unwrap}",
   ]
 
-  $envs_api = $base_envs_api + $master_key_env + $mia_envs
+  $envs_api = $base_envs_api + $master_key_envs + $mia_envs
 
   file { "${conf_configdir_api}/certs":
     ensure  => directory,
@@ -689,8 +980,8 @@ class dockerapp_netrisk (
   }
 
   if $enable_api == true {
-    $api_service_name = "${service_name}_api"
     $api_ports = ["${api_port}:5443"]
+    # The key mount goes on top of the appdata mount at /var/netrisk.
     $volumes_api = [
       "${conf_configdir_api}/certs/api.pfx:/netrisk/api.pfx",
       "${conf_configdir_api}/certs/idp.pem:/netrisk/idp.pem",
@@ -698,7 +989,7 @@ class dockerapp_netrisk (
       "${conf_logsdir_api}:/var/log/netrisk",
       "${conf_homedir_api_plugins}:/netrisk/Plugins",
       "${conf_homedir_api_appdata}:/var/netrisk",
-    ] + $mia_config_volumes + $mia_state_volumes_api + $mia_socket_volumes
+    ] + $master_key_volumes + $mia_config_volumes + $mia_state_volumes_api + $mia_socket_volumes
 
     dockerapp::run { $api_service_name:
       image        => $image_name_api,
@@ -707,8 +998,10 @@ class dockerapp_netrisk (
       environments => $envs_api,
       net          => $network_name,
       require      => [File["${conf_configdir_api}/certs/api.pfx"]] + $mia_config_require + $mia_state_require_api,
-      # idp.pem is bind-mounted and only read at container start: restart on change.
-      subscribe    => File["${conf_configdir_api}/certs/idp.pem"],
+      # idp.pem and the key are bind-mounted and only read at container
+      # start: restart on change. The key file must exist before the start,
+      # or Docker creates a directory in its place.
+      subscribe    => [File["${conf_configdir_api}/certs/idp.pem"], File[$master_key_file]],
     }
   }
 
@@ -776,16 +1069,14 @@ class dockerapp_netrisk (
     "FACTER_NETRISK_UID=${uid}",
   ]
 
-  $envs_console = $base_envs_console + $master_key_env
+  $envs_console = $base_envs_console + $master_key_envs
 
   if $enable_console == true {
-    $console_service_name = "${service_name}_console"
-
     $volumes_console = [
       "${conf_homedir_backups}:/backups",
       "${conf_logsdir_console}:/var/log/netrisk",
       "${conf_homedir_console_appdata}:/var/netrisk",
-    ]
+    ] + $master_key_volumes
 
     file { '/usr/local/bin/netrisk-console':
       ensure  => file,
@@ -800,6 +1091,7 @@ class dockerapp_netrisk (
       environments => $envs_console,
       volumes      => $volumes_console,
       net          => $network_name,
+      subscribe    => File[$master_key_file],
     }
   }
 
@@ -815,15 +1107,17 @@ class dockerapp_netrisk (
     "FACTER_NETRISK_UID=${uid}",
   ]
 
-  $envs_backgroundjobs = $base_envs_backgroundjobs + $master_key_env + $mia_envs
+  $envs_backgroundjobs = $base_envs_backgroundjobs + $master_key_envs + $plugin_sync_envs + $mia_envs
 
   if $enable_backgroundjobs == true {
-    $backgroundjobs_service_name = "${service_name}_backgroundjobs"
-
+    # The synced plugins persist on the host, so the last good copies survive
+    # a restart while the API is unreachable.
     $volumes_backgroundjobs = [
       "${conf_homedir_backups}:/backups",
       "${conf_logsdir_backgroundjobs}:/var/log/netrisk",
       "${conf_homedir_backgroundjobs_appdata}:/var/netrisk",
+    ] + $master_key_volumes + [
+      "${conf_homedir_backgroundjobs_plugins}:/netrisk/Plugins",
     ] + $mia_config_volumes + $mia_state_volumes_backgroundjobs + $mia_socket_volumes
 
     dockerapp::run { $backgroundjobs_service_name:
@@ -831,7 +1125,8 @@ class dockerapp_netrisk (
       environments => $envs_backgroundjobs,
       volumes      => $volumes_backgroundjobs,
       net          => $network_name,
-      require      => $mia_requires_backgroundjobs,
+      require      => $requires_backgroundjobs,
+      subscribe    => File[$master_key_file],
     }
   }
 }

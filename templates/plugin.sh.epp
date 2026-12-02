@@ -1,0 +1,132 @@
+#!/bin/sh
+# Managed by Puppet (dockerapp_netrisk). Do not edit.
+#
+# Installs NetRisk plugin packages into the API's plugins directory, one
+# directory per version (<name>.<version>), each carrying a marker file. Only
+# directories with that marker are ever removed; the plugins directory is
+# never purged, so plugins uploaded through the GUI are left alone.
+#
+#   plugin.sh install   <zip> <sha256> <plugins dir> <name> <version> <uid>
+#   plugin.sh installed <plugins dir> <name> <version> <sha256>
+#   plugin.sh stale     <plugins dir> <name> <version>
+#   plugin.sh prune     <plugins dir> <name> <version>
+set -eu
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+MARKER=.netrisk-puppet-plugin
+
+die() {
+  echo "dockerapp_netrisk plugin: $*" >&2
+  exit 1
+}
+
+lower() {
+  printf '%s' "$1" | tr 'A-F' 'a-f'
+}
+
+# True when <dir>/<name>.<version> was installed by this script from that package.
+installed() {
+  dir="$1/$2.$3"
+  [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$dir/$MARKER" ] &&
+    grep -qxF "name=$2" "$dir/$MARKER" &&
+    grep -qxF "version=$3" "$dir/$MARKER" &&
+    grep -qxF "sha256=$(lower "$4")" "$dir/$MARKER"
+}
+
+install() {
+  zip=$1
+  sha=$(lower "$2")
+  root=$3
+  name=$4
+  version=$5
+  owner=$6
+  target="$root/$name.$version"
+
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    installed "$root" "$name" "$version" "$sha" && exit 0
+    die "$target already exists and was not installed from this package. Never replacing it: a changed package needs a new version."
+  fi
+
+  actual=$(sha256sum "$zip" | cut -d ' ' -f 1)
+  [ "$actual" = "$sha" ] || die "$zip does not match its sha256 (expected $sha, got $actual)"
+  command -v unzip > /dev/null 2>&1 || die "unzip is needed to install plugins"
+
+  entries=$(unzip -Z1 "$zip")
+  if printf '%s\n' "$entries" | grep -Eq '^/|(^|/)\.\.(/|$)'; then
+    die "$zip holds an entry outside the plugin directory"
+  fi
+  if [ -n "$(printf '%s\n' "$entries" | sort | uniq -d)" ]; then
+    die "$zip repeats an entry"
+  fi
+  if unzip -Z "$zip" | grep -q '^l'; then
+    die "$zip holds a symbolic link"
+  fi
+
+  staging=$(mktemp -d "$(dirname "$zip")/.staging.XXXXXX")
+  trap 'rm -rf "$staging"' EXIT
+  unzip -q -n "$zip" -d "$staging" < /dev/null
+  [ -z "$(find "$staging" -type l)" ] || die "$zip holds a symbolic link"
+
+  count=0
+  for dll in "$staging"/*Plugin.dll; do
+    [ -f "$dll" ] && count=$((count + 1))
+  done
+  [ "$count" -eq 1 ] || die "$zip must hold exactly one *Plugin.dll at its top level (found $count); an archive that wraps its files in a folder is refused"
+
+  printf 'name=%s\nversion=%s\nsha256=%s\n' "$name" "$version" "$sha" > "$staging/$MARKER"
+  chmod -R u+rwX,go+rX,go-w "$staging"
+  chown -R "$owner:$owner" "$staging"
+  mv "$staging" "$target"
+  trap - EXIT
+}
+
+# Visits each directory this script installed for <name> at another version.
+# With "check", succeeds at the first one; with "prune", removes them all.
+superseded() {
+  mode=$1
+  root=$2
+  name=$3
+  version=$4
+  for dir in "$root"/*; do
+    if [ ! -d "$dir" ] || [ -L "$dir" ] || [ ! -f "$dir/$MARKER" ]; then
+      continue
+    fi
+    grep -qxF "name=$name" "$dir/$MARKER" || continue
+    grep -qxF "version=$version" "$dir/$MARKER" && continue
+    if [ "$mode" = check ]; then
+      exit 0
+    fi
+    rm -rf -- "$dir"
+  done
+  if [ "$mode" = check ]; then
+    exit 1
+  fi
+}
+
+case "${1:-}" in
+  install)
+    [ $# -eq 7 ] || die "usage: $0 install <zip> <sha256> <plugins dir> <name> <version> <uid>"
+    shift
+    install "$@"
+    ;;
+  installed)
+    [ $# -eq 5 ] || die "usage: $0 installed <plugins dir> <name> <version> <sha256>"
+    shift
+    installed "$@"
+    ;;
+  stale)
+    [ $# -eq 4 ] || die "usage: $0 stale <plugins dir> <name> <version>"
+    shift
+    superseded check "$@"
+    ;;
+  prune)
+    [ $# -eq 4 ] || die "usage: $0 prune <plugins dir> <name> <version>"
+    shift
+    superseded prune "$@"
+    ;;
+  *)
+    die "usage: $0 install|installed|stale|prune ..."
+    ;;
+esac

@@ -65,7 +65,10 @@ describe 'dockerapp_netrisk' do
       }
       it {
         is_expected.to contain_dockerapp__run('nettest_api').with(
-          subscribe: 'File[/srv/application-config/nettest/api/certs/idp.pem]',
+          subscribe: [
+            'File[/srv/application-config/nettest/api/certs/idp.pem]',
+            'File[/srv/application-config/nettest/secrets/master.key]',
+          ],
         )
       }
     end
