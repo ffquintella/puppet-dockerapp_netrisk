@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## Release 1.8.0
+
+**Breaking change: plugin sync without a pin now fails the catalog**
+With the API and the job host (`enable_api` and `enable_backgroundjobs`) on the
+same host and no `plugin_sync_api_cert_sha256`, the module only logged a
+`warning()` and left plugin sync off, so scheduled syncs failed at runtime
+("secret-vault plugin ... is not installed on the job host") without anyone
+noticing. The catalog now fails with a message naming the parameter and the
+command (`openssl x509 -noout -fingerprint -sha256 -in <api certificate>`).
+Nodes that compile today without a pin will stop compiling: set the pin, or set
+the new `plugin_sync_enabled => false` to turn sync off on purpose (no sync
+variable reaches the job host, no pin required).
+
+**Features**
+- `plugin_sync_enabled` (Boolean, default `true`).
+
+**Fixes**
+- Default sync URL on a host running both the API and the job host is now
+  `https://<service_name>_api:<api_port>` (the API container's name on the Docker
+  network) instead of `https://<api_server>:<api_port>`, which a container cannot
+  reach when `api_server` resolves to the host's own address. `plugin_sync_url`
+  still overrides it. With the API on another host the default is unchanged.
+
 ## Release 1.7.0
 
 **Breaking change: the credential master key is one managed file**

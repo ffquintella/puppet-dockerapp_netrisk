@@ -105,7 +105,8 @@ dockerapp_netrisk::plugins:
     sha256: '…'                                                       # of the zip
 dockerapp_netrisk::plugin_sync_api_cert_sha256:                      # one value, or two while renewing
   - 'AB:12:…'          # openssl x509 -noout -fingerprint -sha256 -in api.crt
-# dockerapp_netrisk::plugin_sync_url: 'https://netrisk-api.internal:5443'  # default https://<api_server>:<api_port>
+# dockerapp_netrisk::plugin_sync_url: 'https://netrisk-api.internal:5443'  # default: see below
+# dockerapp_netrisk::plugin_sync_enabled: false                            # turn sync off on purpose (no pin needed)
 ```
 
 * Each package is downloaded with checksum verification, checked again, and
@@ -117,10 +118,15 @@ dockerapp_netrisk::plugin_sync_api_cert_sha256:                      # one value
   GUI uploads stay, and a plugin removed from Hiera is left in place. A changed
   package needs a new `version`. Needs `unzip` and `sha256sum` on the host.
 * The job host gets `FACTER_PLUGIN_SYNC_URL` and
-  `FACTER_PLUGIN_SYNC_API_CERT_SHA256` (pins joined by a comma). While the API
-  and the job host both run on this host, sync stays off, with a warning, until
-  a pin is set. With the API on another host, the URL alone is passed and the
-  trust store validates it. Renewing the API certificate: add the new pin, deploy
+  `FACTER_PLUGIN_SYNC_API_CERT_SHA256` (pins joined by a comma). With the API and
+  the job host on this host the default URL is the API container's name,
+  `https://<service_name>_api:<api_port>` (`api_server` often resolves to the
+  host's own address, which a container cannot reach), and a pin is **required**:
+  without one the catalog fails, naming `plugin_sync_api_cert_sha256` and the
+  `openssl` command, unless `plugin_sync_enabled: false` turns sync off on
+  purpose (then no sync variable is passed). With the API on another host the
+  default URL is `https://<api_server>:<api_port>`, the URL alone is passed and
+  the trust store validates it. `plugin_sync_url` always overrides the default. Renewing the API certificate: add the new pin, deploy
   the certificate, remove the old pin within 7 days.
 * `${conf_homedir_backgroundjobs}/plugins` is mounted at the job host's
   `/netrisk/Plugins` so its synced copies survive a restart; Puppet never

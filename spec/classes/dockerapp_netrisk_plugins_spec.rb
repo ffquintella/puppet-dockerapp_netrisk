@@ -52,7 +52,7 @@ describe 'dockerapp_netrisk' do
     let(:facts) { os_facts1 }
 
     context 'with a plugin declared' do
-      let(:params) { base.merge(plugins: { 'BastionVaultPlugin' => bastion }) }
+      let(:params) { base.merge(plugin_sync_enabled: false, plugins: { 'BastionVaultPlugin' => bastion }) }
 
       it { is_expected.to compile }
 
@@ -163,7 +163,7 @@ describe 'dockerapp_netrisk' do
       it {
         is_expected.to contain_dockerapp__run('nettest_backgroundjobs').with(
           environments: base_jobs_envs + [
-            'FACTER_PLUGIN_SYNC_URL=https://node1.test.com:5443',
+            'FACTER_PLUGIN_SYNC_URL=https://nettest_api:5443',
             "FACTER_PLUGIN_SYNC_API_CERT_SHA256=#{pin1}",
           ],
         )
@@ -176,7 +176,7 @@ describe 'dockerapp_netrisk' do
       it {
         is_expected.to contain_dockerapp__run('nettest_backgroundjobs').with(
           environments: base_jobs_envs + [
-            'FACTER_PLUGIN_SYNC_URL=https://node1.test.com:5443',
+            'FACTER_PLUGIN_SYNC_URL=https://nettest_api:5443',
             "FACTER_PLUGIN_SYNC_API_CERT_SHA256=#{pin1},#{pin2}",
           ],
         )
@@ -189,7 +189,7 @@ describe 'dockerapp_netrisk' do
       it {
         is_expected.to contain_dockerapp__run('nettest_backgroundjobs').with(
           environments: base_jobs_envs + [
-            'FACTER_PLUGIN_SYNC_URL=https://node1.test.com:5443',
+            'FACTER_PLUGIN_SYNC_URL=https://nettest_api:5443',
             "FACTER_PLUGIN_SYNC_API_CERT_SHA256=#{pin2}",
             'MIA_MODE=host',
             'MIA_REQUIRED=0',
@@ -211,11 +211,60 @@ describe 'dockerapp_netrisk' do
       }
     end
 
-    # The API and the job host both run here: no pin, no sync.
+    # The API and the job host both run here: no pin is an error, not a warning.
     context 'without a pin while the API runs on this host' do
       let(:params) { base }
 
+      it { is_expected.to compile.and_raise_error(%r{plugin_sync_api_cert_sha256 is not set.*openssl x509 -noout -fingerprint -sha256.*plugin_sync_enabled => false}) }
+    end
+
+    context 'with plugin_sync_enabled false and no pin' do
+      let(:params) { base.merge(plugin_sync_enabled: false) }
+
+      it { is_expected.to compile }
       it { is_expected.to contain_dockerapp__run('nettest_backgroundjobs').with(environments: base_jobs_envs) }
+    end
+
+    context 'with plugin_sync_enabled false and a pin' do
+      let(:params) { base.merge(plugin_sync_enabled: false, plugin_sync_api_cert_sha256: [pin1]) }
+
+      it { is_expected.to contain_dockerapp__run('nettest_backgroundjobs').with(environments: base_jobs_envs) }
+    end
+
+    context 'with the job host disabled and no pin' do
+      let(:params) { base.merge(enable_backgroundjobs: false) }
+
+      it { is_expected.to compile }
+    end
+
+    # Same host: the default URL is the API container's name, not api_server.
+    context 'same host with api_server resolving to the host' do
+      let(:params) { base.merge(api_server: 'risks.example.com', plugin_sync_api_cert_sha256: [pin1]) }
+
+      it {
+        is_expected.to contain_dockerapp__run('nettest_backgroundjobs').with(
+          environments: [
+            'FACTER_NETRISK_URL=https://risks.example.com:5443',
+            'FACTER_DBSERVER=testedb',
+            'FACTER_DBUSER=netrisk',
+            'FACTER_DBPORT=3306',
+            'FACTER_DBPASSWORD=testepwd',
+            'FACTER_DBSCHEMA=netrisk',
+            'FACTER_SERVER_LOGGING=Information',
+            'FACTER_NETRISK_USER=netrisk',
+            'FACTER_NETRISK_UID=7070',
+            'FACTER_SECRET_MASTER_KEY_MANAGED=true',
+            'FACTER_PLUGIN_SYNC_URL=https://nettest_api:5443',
+            "FACTER_PLUGIN_SYNC_API_CERT_SHA256=#{pin1}",
+          ],
+        )
+      }
+    end
+
+    context 'same host with a custom api_port' do
+      let(:params) { base.merge(api_port: 6443, plugin_sync_api_cert_sha256: [pin1]) }
+
+      it { is_expected.to contain_dockerapp__run('nettest_backgroundjobs').with(environments: include('FACTER_PLUGIN_SYNC_URL=https://nettest_api:6443')) }
     end
 
     context 'without a pin while the API runs on another host' do

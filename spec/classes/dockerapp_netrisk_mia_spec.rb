@@ -24,6 +24,7 @@ describe 'dockerapp_netrisk' do
         service_name: 'nettest',
         version: '2.50.0',
         db_server: 'testedb',
+        plugin_sync_enabled: false,
         db_password: sensitive('testepwd'),
         api_ssl_cert_file: '/sslfile.pfx',
         api_ssl_cert_pwd: sensitive('123'),

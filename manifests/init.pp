@@ -131,11 +131,17 @@
 #   (`openssl x509 -noout -fingerprint -sha256`), one value, or two (current,
 #   next) while the certificate is renewed. Passed to the backgroundjobs
 #   container with the sync URL. While the API and the job host both run here,
-#   plugin sync stays off until this is set.
+#   it is required: the catalog fails without it unless plugin_sync_enabled is
+#   false.
 #
 # @param plugin_sync_url
 #   The https:// base URL the job host fetches plugins from. Defaults to
-#   https://<api_server>:<api_port>.
+#   https://<service_name>_api:<api_port> (the API's container name) when the API
+#   and the job host run on this host, otherwise https://<api_server>:<api_port>.
+#
+# @param plugin_sync_enabled
+#   Set to false to turn plugin sync off on purpose: no sync variables reach the
+#   job host and no pin is required. Default true.
 #
 # @param mia_mode
 #   FerroGate MIA (Machine Identity Agent) mode for the api and backgroundjobs
@@ -245,6 +251,7 @@ class dockerapp_netrisk (
   Hash[String[1], Hash[String[1], String[1]]] $plugins = {},
   Optional[Array[Pattern[/\A[0-9A-Fa-f:]{64,95}\z/], 1, 2]] $plugin_sync_api_cert_sha256 = undef,
   Optional[String[1]] $plugin_sync_url = undef,
+  Boolean $plugin_sync_enabled = true,
   Enum['auto','embedded','host','off'] $mia_mode = 'off',
   Boolean $mia_required = false,
   Optional[String[1]] $mia_cmis_endpoint = undef,
@@ -728,20 +735,31 @@ class dockerapp_netrisk (
   if $plugin_sync_url =~ NotUndef and $plugin_sync_url !~ /\Ahttps:\/\/[^\s"\\\/?#@]+(\/[^\s"\\?#@]*)?\z/ {
     fail('plugin_sync_url must be a plain https:// base URL (no user, query or fragment)')
   }
+  # With the API and the job host in the same Docker network the job host must
+  # reach the API by its container name: api_server usually resolves to the
+  # host's own address, which a container cannot reach.
+  $plugin_sync_url_default = ($enable_api and $enable_backgroundjobs) ? {
+    true    => "https://${api_service_name}:${api_port}",
+    default => "https://${api_server}:${api_port}",
+  }
   $plugin_sync_url_final = $plugin_sync_url ? {
-    undef   => "https://${api_server}:${api_port}",
+    undef   => $plugin_sync_url_default,
     default => $plugin_sync_url,
   }
-  if $plugin_sync_api_cert_sha256 =~ NotUndef {
+  if ! $plugin_sync_enabled {
+    # Switched off on purpose: the job host loads its local plugins folder only.
+    $plugin_sync_envs = []
+  } elsif $plugin_sync_api_cert_sha256 =~ NotUndef {
     $plugin_sync_envs = [
       "FACTER_PLUGIN_SYNC_URL=${plugin_sync_url_final}",
       "FACTER_PLUGIN_SYNC_API_CERT_SHA256=${join($plugin_sync_api_cert_sha256, ',')}",
     ]
   } elsif $enable_api {
     # The API runs here, so the hop is the Docker network and the pin is what
-    # authenticates it: no pin, no sync (the job host loads its local folder).
+    # authenticates it: no pin, no sync. That used to be a warning and went
+    # unnoticed, so it is now an error unless sync is disabled on purpose.
     if $enable_backgroundjobs {
-      warning('dockerapp_netrisk: plugin_sync_api_cert_sha256 is not set, so plugin sync stays off; set it to the API certificate\'s SHA-256 fingerprint')
+      fail('dockerapp_netrisk: plugin_sync_api_cert_sha256 is not set, so the job host cannot sync plugins from the API on this host. Set it to the API certificate\'s SHA-256 fingerprint (openssl x509 -noout -fingerprint -sha256 -in <api certificate>), or set plugin_sync_enabled => false to turn plugin sync off')
     }
     $plugin_sync_envs = []
   } else {

@@ -34,6 +34,7 @@ describe 'dockerapp_netrisk' do
           service_name: 'nettest',
           version: '1.4.1',
           db_server: 'testedb',
+          plugin_sync_enabled: false,
         }
       end
 
@@ -46,6 +47,7 @@ describe 'dockerapp_netrisk' do
           service_name: 'nettest',
           version: '1.4.1',
           db_server: 'testedb',
+          plugin_sync_enabled: false,
           db_password: sensitive('testepwd'),
         }
       end
@@ -59,6 +61,7 @@ describe 'dockerapp_netrisk' do
           service_name: 'nettest',
           version: '1.4.1',
           db_server: 'testedb',
+          plugin_sync_enabled: false,
           db_password: sensitive('testepwd'),
           api_ssl_cert_file: '/sslfile.pfx',
         }
@@ -73,6 +76,7 @@ describe 'dockerapp_netrisk' do
           service_name: 'nettest',
           version: '1.4.1',
           db_server: 'testedb',
+          plugin_sync_enabled: false,
           db_password: sensitive('testepwd'),
           api_ssl_cert_file: '/sslfile.pfx',
           api_ssl_cert_pwd: sensitive('123'),
@@ -88,6 +92,7 @@ describe 'dockerapp_netrisk' do
           service_name: 'nettest',
           version: '1.4.1',
           db_server: 'testedb',
+          plugin_sync_enabled: false,
           db_password: sensitive('testepwd'),
           api_ssl_cert_file: '/sslfile.pfx',
           api_ssl_cert_pwd: sensitive('123'),
@@ -104,6 +109,7 @@ describe 'dockerapp_netrisk' do
           service_name: 'nettest',
           version: '1.4.1',
           db_server: 'testedb',
+          plugin_sync_enabled: false,
           db_password: sensitive('testepwd'),
           api_ssl_cert_file: '/sslfile.pfx',
           api_ssl_cert_pwd: sensitive('123'),
@@ -321,6 +327,7 @@ describe 'dockerapp_netrisk' do
           service_name: 'nettest',
           version: '1.4.1',
           db_server: 'testedb',
+          plugin_sync_enabled: false,
           db_password: sensitive('testepwd'),
           api_ssl_cert_file: '/sslfile.pfx',
           api_ssl_cert_pwd: sensitive('123'),
@@ -445,6 +452,7 @@ describe 'dockerapp_netrisk' do
           service_name: 'nettest',
           version: '1.4.1',
           db_server: 'testedb',
+          plugin_sync_enabled: false,
           db_password: sensitive('testepwd'),
           api_ssl_cert_file: '/sslfile.pfx',
           api_ssl_cert_pwd: sensitive('123'),
@@ -463,6 +471,7 @@ describe 'dockerapp_netrisk' do
           service_name: 'nettest',
           version: '1.4.1',
           db_server: 'testedb',
+          plugin_sync_enabled: false,
           db_password: sensitive('testepwd'),
           api_ssl_cert_file: '/sslfile.pfx',
           api_ssl_cert_pwd: sensitive('123'),
