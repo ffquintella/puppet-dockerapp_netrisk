@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## Release 1.9.0
+
+**Features**
+- `attack_catalogue_sync_enabled` (Boolean, default `false`): passes
+  `ExploitationSignals__AttackCatalogueEnabled=true` to the backgroundjobs
+  container, turning on the weekly MITRE ATT&CK catalogue sync. Default leaves
+  the application's own default (off).
+
 ## Release 1.8.0
 
 **Breaking change: plugin sync without a pin now fails the catalog**

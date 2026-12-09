@@ -143,6 +143,13 @@
 #   Set to false to turn plugin sync off on purpose: no sync variables reach the
 #   job host and no pin is required. Default true.
 #
+# @param attack_catalogue_sync_enabled
+#   Turns on the weekly MITRE ATT&CK catalogue sync (Mondays 05:30, run by the
+#   job host) by passing ExploitationSignals__AttackCatalogueEnabled=true to the
+#   backgroundjobs container. Default false: the variable is not set and the
+#   application's own default (off) applies. The master switch
+#   ExploitationSignals:Enabled must not be false.
+#
 # @param mia_mode
 #   FerroGate MIA (Machine Identity Agent) mode for the api and backgroundjobs
 #   containers (never console or website). 'off' (default) leaves the
@@ -252,6 +259,7 @@ class dockerapp_netrisk (
   Optional[Array[Pattern[/\A[0-9A-Fa-f:]{64,95}\z/], 1, 2]] $plugin_sync_api_cert_sha256 = undef,
   Optional[String[1]] $plugin_sync_url = undef,
   Boolean $plugin_sync_enabled = true,
+  Boolean $attack_catalogue_sync_enabled = false,
   Enum['auto','embedded','host','off'] $mia_mode = 'off',
   Boolean $mia_required = false,
   Optional[String[1]] $mia_cmis_endpoint = undef,
@@ -1125,7 +1133,12 @@ class dockerapp_netrisk (
     "FACTER_NETRISK_UID=${uid}",
   ]
 
-  $envs_backgroundjobs = $base_envs_backgroundjobs + $master_key_envs + $plugin_sync_envs + $mia_envs
+  $attack_catalogue_envs = $attack_catalogue_sync_enabled ? {
+    true    => ['ExploitationSignals__AttackCatalogueEnabled=true'],
+    default => [],
+  }
+
+  $envs_backgroundjobs = $base_envs_backgroundjobs + $master_key_envs + $plugin_sync_envs + $attack_catalogue_envs + $mia_envs
 
   if $enable_backgroundjobs == true {
     # The synced plugins persist on the host, so the last good copies survive

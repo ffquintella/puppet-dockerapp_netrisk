@@ -107,6 +107,7 @@ dockerapp_netrisk::plugin_sync_api_cert_sha256:                      # one value
   - 'AB:12:…'          # openssl x509 -noout -fingerprint -sha256 -in api.crt
 # dockerapp_netrisk::plugin_sync_url: 'https://netrisk-api.internal:5443'  # default: see below
 # dockerapp_netrisk::plugin_sync_enabled: false                            # turn sync off on purpose (no pin needed)
+# dockerapp_netrisk::attack_catalogue_sync_enabled: true                    # weekly MITRE ATT&CK catalogue sync (job host)
 ```
 
 * Each package is downloaded with checksum verification, checked again, and
