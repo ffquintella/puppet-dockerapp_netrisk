@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## Release 1.9.1
+
+**Bugfixes**
+- `netrisk-console`: add a `/usr/bin/netrisk-console` symlink so
+  `sudo netrisk-console` resolves (`/usr/local/bin` is not in sudo's
+  `secure_path` on RHEL).
+- `netrisk-console` template: remove the blank line before the shebang.
+
 ## Release 1.9.0
 
 **Features**

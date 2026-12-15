@@ -1112,6 +1112,14 @@ class dockerapp_netrisk (
           'service_name' => $console_service_name
     }) }
 
+    # /usr/local/bin is not in sudo's secure_path on RHEL; link into /usr/bin
+    # so `sudo netrisk-console` resolves.
+    file { '/usr/bin/netrisk-console':
+      ensure  => link,
+      target  => '/usr/local/bin/netrisk-console',
+      require => File['/usr/local/bin/netrisk-console'],
+    }
+
     dockerapp::run { $console_service_name:
       image        => $image_name_console,
       environments => $envs_console,
